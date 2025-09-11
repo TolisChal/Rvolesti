@@ -80,7 +80,7 @@ struct ShakeAndBakeWalk
         }
 
 
-        const Point& getCurrentPoint() const noexcept { return _p; }
+        std::pair<Point, int> getCurrentPoint() const noexcept { return std::make_pair(_p, _params.facet_prev); }
 
     private:
 
