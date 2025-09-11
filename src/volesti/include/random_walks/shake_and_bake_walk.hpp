@@ -54,7 +54,7 @@ struct ShakeAndBakeWalk
             initialize(P,boundary_pt, facet_idx, rng);
         }
 
-        NT   get_epsilon() const noexcept { return epsilon_; }
+        NT get_epsilon() const noexcept { return epsilon_; }
 
         void apply(Polytope& P, unsigned int walk_len, RandomNumberGenerator& rng)
         {
@@ -67,7 +67,7 @@ struct ShakeAndBakeWalk
                 int facet_new;
                 std::tie(_lambda_hit, facet_new) = P.line_positive_intersect(_p, v, _Ar, _Av, _lambda_hit, _params);
 
-                if (!std::isfinite(_lambda_hit) || _lambda_hit <= eps  || facet_new < 0) 
+                if (!std::isfinite(_lambda_hit) || _lambda_hit <= eps  || facet_new < 0 || facet_new >= P.num_of_hyperplanes()) 
                 {
                     _lambda_hit = NT(0);
                     continue;
@@ -102,29 +102,29 @@ struct ShakeAndBakeWalk
         }
 
         void initialize(Polytope& P,
-                        const Point& boundary_pt,
-                        int facet_idx,
-                        RandomNumberGenerator& rng)
+            const Point& boundary_pt,
+            int facet_idx,
+            RandomNumberGenerator& rng)
         {
-            int _dim = P.dimension();
-            int _m = P.num_of_hyperplanes();
-            VT b=P.get_vec();
+            int m = P.num_of_hyperplanes();
+            VT b = P.get_vec();
             int active_facet;
-
-            NT kFacetEps = epsilon_;
 
             // Checking if boundary point belongs to facet_idx
             _p = boundary_pt;
-            VT ai = P.get_row(facet_idx);
-            NT dist = std::abs(ai.dot(_p.getCoefficients()) - b.coeff(facet_idx));
-            if (dist > kFacetEps)
+            NT dist = epsilon_ + 1;
+            if (facet_idx >= 0 && facet_idx < m) {
+                VT ai = P.get_row(facet_idx);
+                dist = std::abs(ai.dot(_p.getCoefficients()) - b.coeff(facet_idx));
+            }
+            if (dist > epsilon_)
             {
                 active_facet = -1;
-                for (int i = 0; i < _m; ++i) 
+                for (int i = 0; i < m; ++i) 
                 {
                     VT ai = P.get_row(i);
                     NT dist = std::abs(ai.dot(_p.getCoefficients()) - b.coeff(i));
-                    if (dist < kFacetEps) 
+                    if (dist < epsilon_) 
                     {
                         active_facet = i;
                         break;
@@ -135,24 +135,21 @@ struct ShakeAndBakeWalk
                     throw std::runtime_error("Boundary point not on any facet!");
                 }
             }
-            active_facet = facet_idx;
-
+            else
+            {
+                active_facet = facet_idx;
+            }
             //Normal of active facet
             _A_row_k = P.get_row(active_facet);
-
             //Initializing Ar and Av 
             _Ar.setZero(_m);
             _Av.setZero(_m);
             _lambda_hit = NT(0);
-            
             //Calculating first Ar and initializing lambda 
             _Ar.noalias() = P.get_mat() * _p.getCoefficients();
             _lambda_hit = NT(0);
-
             _A_row_k = P.get_row(active_facet);
-
             _params.facet_prev = active_facet;
-
         }
 
         NT epsilon_{kDefaultEpsilon};
