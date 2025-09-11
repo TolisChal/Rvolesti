@@ -2,9 +2,6 @@
 
 // Copyright (c) 2012-2025 Vissarion Fisikopoulos
 // Copyright (c) 2018-2025 Apostolos Chalkis
-// Copyright (c) 2025-2025 Iva Janković
-
-// Contributed and/or modified by Iva Janković, as part of Google Summer of Code 2025 program.
 
 // Licensed under GNU LGPL.3, see LICENCE file
 
@@ -21,21 +18,23 @@
 #include "sampling/sphere.hpp"
 #include "convex_bodies/hpolytope.h"
 #include "convex_bodies/convex_body.h"
+#include "random_walks/shake_and_bake_walk.hpp"
 #include <boost/random/exponential_distribution.hpp>
 
 
 struct BilliardShakeAndBakeWalk
 {
-
-    struct update_parameters
+    // Billiard-specific update parameters extending the base ones
+    struct billiard_update_parameters
     {
-        update_parameters()
+        billiard_update_parameters()
                 :   facet_prev(-1), hit_ball(false), inner_vi_ak(0.0), ball_inner_norm(0.0), moved_dist(0.0) 
         {}
         int facet_prev;
         bool hit_ball;
         double inner_vi_ak;
         double ball_inner_norm;
+        double moved_dist;
     };
 
     template
@@ -43,8 +42,9 @@ struct BilliardShakeAndBakeWalk
             typename Polytope,
             typename RandomNumberGenerator
     >
-    struct Walk
+    struct Walk : public ShakeAndBakeWalk::Walk<Polytope, RandomNumberGenerator>
     {
+        using BaseWalk = typename ShakeAndBakeWalk::Walk<Polytope, RandomNumberGenerator>;
         using Point = typename Polytope::PointType;
         using VT = typename Polytope::VT;
         using NT = typename Point::FT;
@@ -57,16 +57,13 @@ struct BilliardShakeAndBakeWalk
             RandomNumberGenerator &rng,
             int facet_idx, 
             int nr, //upper bound for reflections
-            NT eps = kDefaultEpsilon): epsilon_{eps}
+            NT eps = kDefaultEpsilon) 
+            : BaseWalk(P, p, facet_idx, rng, eps)
         {
-            if(!P.is_normalized()) {
-                P.normalize();
-            }
-            _update_parameters = update_parameters();
+            _billiard_params = billiard_update_parameters();
             // if not given, square root of dimension
             _nr = (nr > 0)? nr : static_cast<unsigned int>(std::ceil(std::sqrt(P.dimension())));
             _AA.noalias() = P.get_mat() * P.get_mat().transpose();
-            initialize(P, p, facet_idx, rng);
         }
 
         // Constructor compatible with ShakeAndBakeRandomPointGenerator
@@ -74,16 +71,13 @@ struct BilliardShakeAndBakeWalk
             Point const& p, 
             int facet_idx,
             RandomNumberGenerator &rng,
-            NT eps = kDefaultEpsilon): epsilon_{eps}
+            NT eps = kDefaultEpsilon) 
+            : BaseWalk(P, p, facet_idx, rng, eps)
         {
-            if(!P.is_normalized()) {
-                P.normalize();
-            }
-            _update_parameters = update_parameters();
+            _billiard_params = billiard_update_parameters();
             // default: square root of dimension
             _nr = static_cast<unsigned int>(std::ceil(std::sqrt(P.dimension())));
             _AA.noalias() = P.get_mat() * P.get_mat().transpose();
-            initialize(P, p, facet_idx, rng);
         }
 
         void apply(Polytope& P, unsigned int walk_len, RandomNumberGenerator& rng)
@@ -92,37 +86,39 @@ struct BilliardShakeAndBakeWalk
             {
                 unsigned int r = (_nr == 1) ? 1 : 1 + static_cast<unsigned int>(rng.sample_urdist() * _nr); // FOR UNIFORM
 
-                Point _v  = get_direction(P, rng);       
-                auto pbair = P.line_first_positive_intersect(_p, _v, _Ar, _Av, _update_parameters);
+                Point _v = get_direction(P, rng);       
+                auto pbair = P.line_first_positive_intersect(this->_p, _v, this->_Ar, this->_Av, _billiard_params);
                 NT _lambda_prev = pbair.first;
-                if (!std::isfinite(_lambda_prev) || _lambda_prev <= epsilon_ || pbair.second < 0 || pbair.second >= P.num_of_hyperplanes()) 
+                if (!std::isfinite(_lambda_prev) || _lambda_prev <= this->epsilon_ || pbair.second < 0 || pbair.second >= P.num_of_hyperplanes()) 
                 {
                     _lambda_prev = NT(0);
                     continue;
                 }
-                _p += (_lambda_prev * _v);
-                P.compute_reflection(_v, _p, _update_parameters);
-                _A_row_k = P.get_row(pbair.second);
-                _update_parameters.facet_prev = pbair.second;
+                this->_p += (_lambda_prev * _v);
+                P.compute_reflection(_v, this->_p, _billiard_params);
+                this->_A_row_k = P.get_row(pbair.second);
+                _billiard_params.facet_prev = pbair.second;
+                this->_params.facet_prev = pbair.second;
 
                 for (unsigned int k = 1; k < r; ++k) // from there we do reflections
                 {
-                    pbair = P.line_positive_intersect(_p, _v, _Ar, _Av, _lambda_prev, _AA, _update_parameters);
+                    pbair = P.line_positive_intersect(this->_p, _v, this->_Ar, this->_Av, _lambda_prev, _AA, _billiard_params);
                     _lambda_prev = pbair.first;
-                    if (!std::isfinite(_lambda_prev) || _lambda_prev <= epsilon_ || pbair.second < 0) 
+                    if (!std::isfinite(_lambda_prev) || _lambda_prev <= this->epsilon_ || pbair.second < 0 || pbair.second >= P.num_of_hyperplanes()) 
                     {
                         _lambda_prev = NT(0);
                         continue;
                     }
-                    _p += _lambda_prev * _v;
-                    P.compute_reflection(_v, _p, _update_parameters);
-                    _A_row_k = P.get_row(pbair.second);       
-                    _update_parameters.facet_prev = pbair.second;
+                    this->_p += _lambda_prev * _v;
+                    P.compute_reflection(_v, this->_p, _billiard_params);
+                    this->_A_row_k = P.get_row(pbair.second);       
+                    _billiard_params.facet_prev = pbair.second;
+                    this->_params.facet_prev = pbair.second;
                 }
             }
         }
 
-        std::pair<Point, int> getCurrentPoint() const noexcept { return std::make_pair(_p, _update_parameters.facet_prev); }
+        std::pair<Point, int> getCurrentPoint() const noexcept { return std::make_pair(this->_p, _billiard_params.facet_prev); }
         
     private :
 
@@ -130,82 +126,22 @@ struct BilliardShakeAndBakeWalk
         Point get_direction(Polytope& P, RandomNumberGenerator& rng)
         {
             int _dim = P.dimension();
-            VT z = GetDirection<Point>::apply(_dim, rng).getCoefficients();
-            MT I_cc = - _A_row_k * _A_row_k.transpose();
-            I_cc.diagonal() += VT::Ones(_dim);
-            NT U = rng.sample_urdist();               
-            NT r = std::pow(U, NT(1)/NT(_dim-1)); 
-            NT cz = _A_row_k.dot(z);
-            VT z_tilde  = I_cc*z;
-            z_tilde *= r;
-            z_tilde /= std::sqrt(NT(1) - cz*cz);
-            VT v = z_tilde - std::sqrt(NT(1) - r*r) * _A_row_k;
-            return Point(v);
+            Point v;
+            NT dot_product;
+            // Acceptance-rejection method: sample uniform unit vectors until we find one
+            // that satisfies the condition _A_row_k.dot(v) < -epsilon_
+            do {
+                v = GetDirection<Point>::apply(_dim, rng);
+                dot_product = this->_A_row_k.dot(v.getCoefficients());
+            } while (dot_product >= -this->epsilon_);
+            
+            return v;
         }
 
-        void initialize(Polytope& P,
-                        const Point& boundary_pt,
-                        int facet_idx,
-                        RandomNumberGenerator& rng)
-        {
-            int _dim = P.dimension();
-            int _m = P.num_of_hyperplanes();
-            VT b = P.get_vec();
-            int active_facet;
-            NT kFacetEps = epsilon_;
-
-            // Checking if boundary point belongs to facet_idx
-            _p = boundary_pt;
-            NT dist = kFacetEps + 1;
-            if (facet_idx >= 0 && facet_idx < _m) {
-                VT ai = P.get_row(facet_idx);
-                dist = std::abs(ai.dot(_p.getCoefficients()) - b.coeff(facet_idx));
-            }
-            if (dist > kFacetEps)
-            {
-                active_facet = -1;
-                for (int i = 0; i < _m; ++i) 
-                {
-                    VT ai = P.get_row(i);
-                    NT dist = std::abs(ai.dot(_p.getCoefficients()) - b.coeff(i));
-                    if (dist < kFacetEps) 
-                    {
-                        active_facet = i;
-                        break;
-                    }
-                }
-                if (active_facet < 0)
-                {
-                    throw std::runtime_error("Boundary point not on any facet!");
-                }
-            }
-            else
-            {
-                active_facet = facet_idx;
-            }
-            //Normal of active facet
-            _A_row_k = P.get_row(active_facet);
-            //Initializing Ar and Av 
-            _Ar.setZero(_m);
-            _Av.setZero(_m);
-            _lambda_hit = NT(0);
-            //Calculating first Ar and initializing lambda 
-            _Ar.noalias() = P.get_mat() * _p.getCoefficients();
-            _lambda_hit = NT(0);
-            _A_row_k = P.get_row(active_facet);
-            _update_parameters.facet_prev = active_facet;
-        }
-
-        Point _p;
-        NT _lambda_prev;
-        MT _AA;
-        update_parameters _update_parameters;
-        typename Point::Coeff _Ar;
-        typename Point::Coeff _Av;
-        NT epsilon_{kDefaultEpsilon};        
-        NT _lambda_hit;
-        VT _A_row_k;
-        int _nr; 
+        // Billiard-specific members
+        billiard_update_parameters _billiard_params;
+        MT _AA;  // Billiard-specific matrix for reflections
+        int _nr; // Number of reflections 
     };
 
 };
