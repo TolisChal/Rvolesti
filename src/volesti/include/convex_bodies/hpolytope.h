@@ -497,6 +497,7 @@ public:
         NT lamda = 0;
         VT sum_nom;
         int m = num_of_hyperplanes(), facet;
+        int facet_to_skip = params.facet_prev;
 
         Ar.noalias() = A * r.getCoefficients();
         sum_nom.noalias() = b - Ar;
@@ -505,21 +506,16 @@ public:
         NT* Av_data = Av.data();
         NT* sum_nom_data = sum_nom.data();
 
-        for (int i = 0; i < m; i++) {
-            if (*Av_data == NT(0)) {
-                //std::cout<<"div0"<<std::endl;
-                ;
-            } else {
-                lamda = *sum_nom_data / *Av_data;
-                if (lamda < min_plus && lamda > 0) {
-                    min_plus = lamda;
-                    facet = i;
-                    params.inner_vi_ak = *Av_data;
-                }
-            }
+        for (int i = 0; i < m; i++, ++Av_data, ++sum_nom_data) {
+            if (i == facet_to_skip) continue;
+            if (*Av_data == NT(0)) continue;
 
-            Av_data++;
-            sum_nom_data++;
+            lamda = *sum_nom_data / *Av_data;
+            if (lamda < min_plus && lamda > 0) {
+                min_plus = lamda;
+                facet = i;
+                params.inner_vi_ak = *Av_data;
+            }
         }
         params.facet_prev = facet;
         return std::pair<NT, int>(min_plus, facet);
