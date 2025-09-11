@@ -189,3 +189,38 @@ test_that("Larger sample size", {
   unique_facets <- unique(result$facets)
   expect_true(length(unique_facets) > 1)
 })
+
+# Test PSRF (Potential Scale Reduction Factor) for sampling quality
+test_that("PSRF test for sampling quality", {
+  P <- gen_cube(4, 'H')  # 4D cube for meaningful PSRF analysis
+  
+  # Generate a larger sample for both walk types to assess convergence
+  n_samples <- 200
+  
+  for (walk_type in c("ShaB", "BiShaB")) {
+    result <- shake_and_bake_sampling(P, n = n_samples, 
+                                      random_walk = list("walk" = walk_type,
+                                                         "walk_length" = 2,
+                                                         "nburns" = 20))
+    
+    # Extract samples matrix (transpose to have samples as rows)
+    samples_matrix <- t(result$samples)
+    
+    # Calculate PSRF using psrf_univariate function
+    psrf_scores <- psrf_univariate(samples_matrix, method = "normal")
+    
+    # Check that maximum PSRF score is < 1.1 (indicating good convergence)
+    max_psrf <- max(psrf_scores)
+    
+    expect_true(max_psrf < 1.1, 
+                info = paste("PSRF test failed for", walk_type, "walk. Max PSRF:", max_psrf))
+    
+    # Also check that all individual scores are reasonable
+    expect_true(all(psrf_scores < 1.2), 
+                info = paste("Some PSRF scores too high for", walk_type, "walk"))
+    
+    # Ensure no NaN or infinite PSRF values
+    expect_true(all(is.finite(psrf_scores)), 
+                info = paste("Non-finite PSRF scores for", walk_type, "walk"))
+  }
+})
