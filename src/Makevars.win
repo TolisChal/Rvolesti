@@ -1,9 +1,9 @@
-PKG_CPPFLAGS=-Iexternal -Iexternal/lpSolve/src -Iexternal/minimum_ellipsoid -Ivolesti/include -Ivolesti/include/convex_bodies/spectrahedra
+PKG_CPPFLAGS=-Iexternal -Iexternal/lpSolve/src -Iexternal/minimum_ellipsoid -Ivolesti/include -Ivolesti/include/convex_bodies/spectrahedra -Iexternal/SuiteSparse/include -Iexternal/SuiteSparse/CHOLMOD/Include -Iexternal/SuiteSparse/SuiteSparse_config -Iexternal/SuiteSparse/SPQR/Include
 PKG_CXXFLAGS= -lm -ldl -DBOOST_NO_AUTO_PTR -DDISABLE_NLP_ORACLES
 
-PKG_LIBS=-Lexternal/lpSolve/src -llp_solve -Lexternal/PackedCSparse/qd -lqd $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS)
+PKG_LIBS=-Lexternal/lpSolve/src -llp_solve -Lexternal/PackedCSparse/qd -lqd -Lexternal/SuiteSparse/lib -lspqr -lcholmod -lsuitesparseconfig $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS)
 
-$(SHLIB): external/lpSolve/src/liblp_solve.a external/PackedCSparse/qd/libqd.a
+$(SHLIB): external/lpSolve/src/liblp_solve.a external/PackedCSparse/qd/libqd.a external/SuiteSparse/lib/libspqr.a external/SuiteSparse/lib/libcholmod.a external/SuiteSparse/lib/libsuitesparseconfig.a
 
 external/lpSolve/src/liblp_solve.a:
 	@(cd external/lpSolve/src && $(MAKE) liblp_solve.a \
@@ -15,3 +15,24 @@ external/PackedCSparse/qd/libqd.a:
 	@(cd external/PackedCSparse/qd && $(MAKE) libqd.a \
 		CC="$(CC)" CPPFLAGS="$(CPPFLAGS)" CFLAGS="$(CFLAGS)" \
 		CPICFLAGS="$(CPICFLAGS)" AR="$(AR)")
+
+external/SuiteSparse/lib/libsuitesparseconfig.a:
+	@(cd external/SuiteSparse && $(MAKE) config \
+		CC="$(CC)" CXX="$(CXX)" CPPFLAGS="$(CPPFLAGS) -DUSRDLL -DINLINE=static" \
+		CFLAGS="$(CFLAGS)" CXXFLAGS="$(CXXFLAGS)" \
+		CPICFLAGS="$(CPICFLAGS)" CXXPICFLAGS="$(CXXPICFLAGS)" \
+		AR="$(AR)" RANLIB="$(RANLIB)")
+
+external/SuiteSparse/lib/libcholmod.a: external/SuiteSparse/lib/libsuitesparseconfig.a
+	@(cd external/SuiteSparse && $(MAKE) cholmod \
+		CC="$(CC)" CXX="$(CXX)" CPPFLAGS="$(CPPFLAGS) -DUSRDLL -DINLINE=static" \
+		CFLAGS="$(CFLAGS)" CXXFLAGS="$(CXXFLAGS)" \
+		CPICFLAGS="$(CPICFLAGS)" CXXPICFLAGS="$(CXXPICFLAGS)" \
+		AR="$(AR)" RANLIB="$(RANLIB)")
+
+external/SuiteSparse/lib/libspqr.a: external/SuiteSparse/lib/libcholmod.a
+	@(cd external/SuiteSparse && $(MAKE) spqr \
+		CC="$(CC)" CXX="$(CXX)" CPPFLAGS="$(CPPFLAGS) -DUSRDLL -DINLINE=static" \
+		CFLAGS="$(CFLAGS)" CXXFLAGS="$(CXXFLAGS)" \
+		CPICFLAGS="$(CPICFLAGS)" CXXPICFLAGS="$(CXXPICFLAGS)" \
+		AR="$(AR)" RANLIB="$(RANLIB)")
